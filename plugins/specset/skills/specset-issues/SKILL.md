@@ -25,3 +25,14 @@ specset issues list --project <projectId> --thread <runThreadId> --org <slug>  #
 ## Verification
 
 Verdicts come from the app's own verification runs: new review issues are verified automatically, and a member can start verification for an individual issue from the issue in the app. `specset issues list` shows the verdict on every row (`--notVerified` to find the ones still waiting).
+
+## Correcting a Key Point
+
+An issue's key point is the short headline the issues list and the issue's flyout lead with. It is generated from the issue's title, description, fix, type, references and drawing marks. To replace one, set it with `updateIssue`. It stays until one of those changes, and then a new one is generated.
+
+Set it once the issue's own key point has been generated for its current text, and in an update of its own: the location and evidence are generated with the key point, so `updateIssue` refuses a key point while they are still being generated or when the same update changes the text.
+
+```bash
+specset api -F id=<issueId> -F keyPoint='Shorten drilled piers from 40 to 30 feet' \
+  --query 'mutation($id: ID!, $keyPoint: String) { updateIssue(input: { id: $id, keyPoint: $keyPoint }) { issueNumber keyPoint } }'
+```

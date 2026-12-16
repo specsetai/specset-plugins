@@ -126,5 +126,6 @@ Confirm with the user before executing mutations that create, update, or delete 
 ## Troubleshooting
 
 - A server/network failure while selecting the organization (for example HTTP 502) — check the pinned host and server availability, then retry the same command. This does not establish a login-policy failure.
+- `Can't open <org> from the CLI yet` — the organization needs a sign-in the CLI's session doesn't carry, and the message says which (for example a passkey verified by Specset). Show the user the printed link to complete in their browser, then run the `specset org use <slug>` the message names: it signs the CLI in again, carrying that sign-in. `specset login` lists every organization's readiness after sign-in.
 - Auth, org, or missing-CLI errors (`command not found`, `Not logged in`, `No active organization selected`, login hangs) — run the matching First-Run Setup step above.
 - A lookup by id returns `null` without an error — the record usually belongs to a different org than the active one; check `specset auth status` and switch with `specset org use <slug>`.

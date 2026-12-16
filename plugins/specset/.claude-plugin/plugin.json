@@ -1,6 +1,6 @@
 {
   "name": "specset",
-  "version": "2.3.1",
+  "version": "2.4.0",
   "description": "Drive Specset via the specset CLI — search specs and drawings, set up projects, manage submittals, RFIs, and closeout data, chat with project agents, and administer your org. Supports browser and device-code sign-in; installs the CLI on first use.",
   "author": {
     "name": "Specset",

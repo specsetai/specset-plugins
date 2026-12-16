@@ -1,6 +1,6 @@
 ---
 name: specset-projects
-description: Use when standing up a new Specset project or adding document sets to one — create the project, upload spec/drawing PDFs, monitor processing, and publish spec sets and drawing sets.
+description: Use when standing up a new Specset project or adding document sets to one — create the project, upload spec/drawing PDFs, monitor processing, and publish them into areas and sets with a publish plan.
 allowed-tools: Bash Read AskUserQuestion
 ---
 
@@ -54,59 +54,107 @@ configured agents.
 
 For an existing project, inspect drawing review readiness with `specset projects drawing-graph --project <id> --json`. Add `--rebuild` to queue resolution from already extracted drawing content; this does not start sheet extraction or element backfill. Re-run the command without mutation flags to inspect readiness after the background rebuild. Eligibility is automatic for new projects and existing projects whose current sheets are all at node version 5 or later. Pin `--host` and `--org` when targeting a particular deployment or organization.
 
-Use the document-import command for local files; it uploads them, registers them on the project, and publishes the generated drawing/specification files automatically:
+Use the document-import command for local files; it uploads them and registers them on the project. Once processing ends, the agent drafts a publish plan for the generated drawing and specification files and, for an upload marked to publish automatically, publishes it as it arranged them:
 
 ```bash
 specset projects add-docs --project <project-id> ./drawings.pdf ./specifications.pdf --json
 specset projects ingest-status --project <project-id> --wait --timeout 1800 --json
 ```
 
-`add-docs` returns upload metadata and the background bulk action immediately. `ingest-status --wait` follows processing and publication; omit `--wait` for a snapshot. Processing extracts each document's outline and content, indexes it for search, and splits it into candidate spec files and drawing files by page range. The status command checks workflow completion and file publication; use drawing-element or graph tools to inspect content quality.
+`add-docs` returns upload metadata and the background bulk action immediately. `ingest-status --wait` follows processing and publication; omit `--wait` for a snapshot. It ends `READY` once everything is published, or `WAITING FOR REVIEW` (nonzero exit) when a publish plan waits for a person: the upload was not marked to publish automatically, or the agent left something unsettled, moved files that are already published or reordered existing sets. While the agent is still drafting the plan it keeps waiting, and its JSON carries `publishPlan` (`pending`, `drafting` or `waiting`) and `needsReview`. Every `projects` command takes `--org <slug|id>` for a project outside the active organization, and `--host`. Processing extracts each document's outline and content, indexes it for search, and splits it into candidate spec files and drawing files by page range. The status command checks workflow completion and file publication; use drawing-element or graph tools to inspect content quality.
 
-The server skips identical files already in the project's Documents list and repeated files in the same request, then creates the rest. Closeout attachments do not count as existing copies. `add-docs` prints how many duplicates were skipped; JSON includes `skippedCount` and `bulkAction.skippedCloudFileIds` alongside the uploaded `files`.
+`add-docs` adds every file it is given, including files whose bytes are already in the project: each becomes its own document, so running it twice with the same files adds them twice. A copy of a document whose processing completed is ready without being processed again. JSON still carries `skippedCount`, always 0, for scripts written against older releases.
 
-### `autoImport`: publish automatically or curate
+### `autoImport`: publish automatically or review first
 
-- `autoImport: true` — every generated spec/drawing file is classified and published into default sets automatically. Use when the user wants everything live immediately.
-- Pass `--noAutoImport` to `add-docs` — files land **unpromoted** for manual curation below. Use when the user wants to control set titles, membership, or ordering. The raw `createProjectDocuments` API defaults to unpromoted when `autoImport` is omitted.
+Either way the files land **unpublished** and the agent drafts the project's publish plan when processing ends. `autoImport` decides whether a person reviews it first:
+
+- `autoImport: true` (the `add-docs` default) — the upload's files are published where the agent's plan places them (its new areas, its sets, the confirmations it gave), whatever else the project's plan holds. What the agent left unsettled (an error, a confirmation left open), its changes to what is already published (moves of published files, a new order of existing sets) and other uploads' files wait for a person in the plan, and `ingest-status --wait` then ends `WAITING FOR REVIEW`. If the agent cannot draft the plan at all, the upload is published into the project's newest set, as before plans.
+- Pass `--noAutoImport` to `add-docs` — the plan always waits for review. Use it when the user wants to look before anything is published. The raw `createProjectDocuments` API leaves `autoImport` off when it is omitted.
+
+A plan that waits is reviewed and published in the app (the project's Documents page), or replaced with one of your own (below).
 
 Ask the user when their intent is ambiguous — this choice changes what gets published. The input also supports folders: `parentFolderId` / `newFolderName` for flat imports, or `folderTree` + `files` to mirror a directory structure — introspect `CreateProjectDocumentsInput` for those shapes.
 
-## Publishing Spec and Drawing Sets
+## Publishing With a Plan
 
-Publishing promotes processed files into a SpecSet or DrawingSet container. After a non-autoImport run finishes:
+Processing splits each document into drawing files and spec files, which stay unpublished until they are put in a set. `specset projects publish` publishes them as one **publish plan**: the areas the files belong to, the sets they go into and their precedence, each file's place, and the files left out. The server checks the whole plan, applies it in one step, and starts processing.
 
-1. Review what processing generated, and summarize it to the user before publishing:
-
-```graphql
-unpromotedSpecFiles(projectId: ID!): [SpecFile!]!        # { id title }
-unpromotedDrawingFiles(projectId: ID!): [DrawingFile!]!  # { id title }
-```
-
-Empty lists mean processing hasn't finished, or `autoImport` already promoted everything.
-
-2. Create a set and assign files into it (`issuedAt` is an optional DateTime — inline an ISO literal like `issuedAt: "2026-06-01T00:00:00Z"`):
+### 1. Read what is unpublished
 
 ```bash
-specset api --query 'mutation($projectId: ID!, $title: String!) {
-  createSpecSet(title: $title, projectId: $projectId) { id title }
-}' -F projectId=<project-id> -F title='Issued for Construction'
-
-specset api --query 'mutation($specSetId: ID!, $f1: ID!) {
-  assignSpecFilesToSpecSet(specSetId: $specSetId, specFileIds: [$f1]) { id }
-}' -F specSetId=<spec-set-id> -F f1=<spec-file-id>
+specset projects publish --project <project-id> --dryRun          # add --json for the full signals
 ```
 
-The drawing side is symmetric: `createDrawingSet(title: String!, projectId: ID!, issuedAt: DateTime)` then `assignDrawingFilesToDrawingSet(drawingSetId: ID!, drawingFileIds: [ID!]!)`.
+`--dryRun` with no plan publishes nothing. It prints the project's areas and sets (highest precedence first, each with its published files and how many of a file's sheets are still current) and, for each unpublished file, its id, sheet counts by number prefix, issue date, source file and folder, and the sheet numbers it shares with other unpublished files and with published sheets (by set and area, with how many share a title). For a spec file it says whether it is an amendment and of which base. It also flags files still processing, repeat uploads, and files an earlier plan left out.
 
-3. When a project has multiple sets (e.g. an addendum on top of the base issue), set which one governs. Pass the **complete** list of set ids, highest precedence first:
+### 2. Decide the plan
 
-```graphql
-updateSpecSetPrecedence(projectId: ID!, specSetIds: [ID!]!): [SpecSet!]!
-updateDrawingSetPrecedence(projectId: ID!, drawingSetIds: [ID!]!): [DrawingSet!]!
+- **Areas.** An area is a building whose sheets (or sections) are numbered independently. Use drawing areas when two buildings share sheet numbers under different titles: one area per building. Sheets in **no area** are shared by every area: reviews and searches within an area fall back to them, and coordination checks compare them against every area. So site-wide disciplines (civil, landscape) go in no area, while a building's general (G-) sheets stay in its area. Use spec areas only when buildings have their own project manuals; one manual for the project goes in no area.
+- **Sets and precedence.** A set is one issue. Put what was issued together in one set with its issue date. An addendum, bulletin or ASI is its own set above the base; new sets go on top. Where a sheet is published more than once in an area, the highest-ranked file's revision is current.
+- **Specifications.** A section is conformed from its area's files: the highest complete specification that holds it, plus every amendment ranked above. Amendments go above the base they amend, later ones above earlier ones, in the base's area.
+- **Leave out** equipment manuals, vendor drawings and reference documents: list them under `unpublished` with the reason.
+
+### 3. Publish
+
+For files that all go into one set, name them on the command line (a set flag takes an existing set's id or title, or a new title for a new set):
+
+```bash
+specset projects publish --project <project-id> --dryRun \
+  --drawingSet 'Issued for Construction' --issuedAt 2026-03-14 --drawingArea 'Hospital' <fileId> <fileId>
 ```
 
-4. Verify and summarize — query `project(id)` (not the membership-filtered `projects` list) with `specSets { id title }` and `drawingSets { id title }`, and report what was created.
+Drop `--dryRun` to apply. Only the files named are published. `--specSet` and `--specArea` do the same for spec files.
+
+For anything more (several areas, several sets, an order of amendments, files left out), write a plan file and pass `--plan plan.json`, first with `--dryRun`:
+
+```json
+{
+  "drawings": {
+    "areas": [{ "title": "Hospital", "reason": "81 sheet numbers repeat between the two buildings." }],
+    "sets": [
+      {
+        "title": "Issued for Construction",
+        "issuedAt": "2026-03-14",
+        "files": [
+          { "fileIds": ["<hospital file ids>"], "area": "Hospital", "reason": "Hospital sheets." },
+          { "fileIds": ["<plant file ids>"], "area": "Central Energy Plant", "reason": "Plant sheets." },
+          { "fileIds": ["<civil file ids>"], "area": null, "reason": "Site-wide: shared by both buildings." }
+        ]
+      }
+    ]
+  },
+  "specs": {
+    "sets": [
+      {
+        "title": "Addendum 1",
+        "issuedAt": "2026-04-02",
+        "files": [{ "fileIds": ["<addendum id>"], "area": null, "reason": "Amends the project manual." }]
+      },
+      {
+        "title": "Project Manual",
+        "issuedAt": "2026-03-14",
+        "files": [{ "fileIds": ["<manual id>"], "area": null, "reason": "One manual governs both buildings." }]
+      }
+    ]
+  },
+  "unpublished": [{ "fileIds": ["<equipment manual id>"], "reason": "Vendor drawings, not project drawings." }]
+}
+```
+
+- A set entry has `setId` (an existing set) or `title` (a new one, with optional `issuedAt`). `files` lists groups of file ids, highest precedence first; each group has an `area` (a title, created if new, or `null`) and a `reason`.
+- `placement: "Superseded"` puts a group below the set's published files, for an issue older than what is published.
+- `setOrder` (every set, highest first: existing ids and new titles) is only for changing precedence. Left out, existing sets keep their order and new sets go on top.
+- New sets rank in the order listed, the first highest, above the sets the project has: list an addendum's set before its base's.
+- `moves` (under `drawings` or `specs`) moves published files: `{ "fileIds": [...], "area": "Hospital" }` puts published drawing files in an area, for a first building published with no area before a second arrived (their sheets move in place and keep their links and history; list every file that revises the same sheets in one entry). `{ "fileIds": [...], "set": "<set id or new set title>", "above": "<file id>" }` puts published files in another set, or at another place in their set (`above` or `below` a file of that set; with neither, files that change set go on top). The check says how many sheets or sections change hands and asks for `"confirm": ["ChangesCurrent"]` on the move when any do. Sets synced from an integration cannot be changed, and spec files cannot change area.
+- Drawing groups take `includeExcludedSheets`: whether sheets stamped superseded or void are published too. Set it on every group (`false` publishes only the sheets in force); left out, the file keeps its upload setting, which is usually to include them.
+- Spec groups also take `isAmendment` (to override the detection) and `specDivisionId`.
+
+The dry run prints what blocks the plan and what each group would do: sheets that become current, sheets it replaces and in which set. An effect that is right in one situation and a costly mistake in another needs a **confirmation**: the error names it (`SupersedesInSet`, `ReplacesDifferentSheets`, `SameSheetsInOtherArea`, `OverlapsSharedSheets`, `ReplacesSpecsBelow`, `AmendmentWithoutBase`, `ReordersSets`) and says what the alternative is. Check the effect against the documents, then add it to the group's `confirm` list (`--confirm <name>` with flags; `ReordersSets` goes in the section's own `confirm`, beside `setOrder`). Two buildings that replace each other's sheets need areas, not a confirmation. A plan file with a field the format does not have is refused, so a misspelt option cannot be dropped silently.
+
+Applying prints the areas and sets created and the files published. Follow processing with `specset projects ingest-status --project <project-id> --wait --allowUnpublished`: without `--allowUnpublished`, readiness waits for every file to be published, which never comes when a plan leaves some out. With it, the project is ready once something is published and no publish plan is still open for the rest. If processing could not be started for some files, they are published already: run `specset projects publish --project <project-id> --resume <plan-id>` to start them (`--resume` takes an applied plan only). Exit status is nonzero when a dry run's plan is blocked or processing is still owed.
+
+Confirm the plan with the user before applying it: publishing is visible to the whole project. One correction to a published set (a retitle, moving one file) is still a raw mutation through `specset api`: `updateSpecSetPrecedence(projectId, specSetIds)`, `assignDrawingFilesToDrawingSet(drawingSetId, drawingFileIds)` and their counterparts.
 
 ## Downloading Project Material
 
