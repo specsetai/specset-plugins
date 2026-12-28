@@ -1,12 +1,31 @@
 ---
 name: specset-issues
-description: Use when working with a Specset project's design-review issues from the CLI — listing the queue by severity, tier, or verification state, and reading each issue's verdict.
+description: Use when running a Specset project's checklists (design quality, constructability, value engineering and other reviews) or working with its design-review issues from the CLI — copying a checklist or template into a project, starting a run with its instructions, listing the issue queue by severity, tier, or verification state, and reading each issue's verdict.
 allowed-tools: Bash Read AskUserQuestion
 ---
 
 # Specset Issues
 
 Design reviews (Design Quality Review, Project Review, checklist runs, and the retired Deep Design Review and Drawing Coordination Review) and issue-finding skills file **issues** on a project. Each issue can be **verified** by an adversarial agent that re-reads the cited sheets and sections and records a verdict — `Confirmed` or `Rejected` — with a short justification. New review issues are verified automatically; skill-run issues, issues filed before verification existed, and issues whose runs ended without a verdict are verified on demand.
+
+## Running a checklist
+
+A checklist is a fixed list of checks the agent works across a project's documents, filing what it finds as issues. Each run records a result for every check, and a later run with the same instructions carries forward the results nothing has changed since.
+
+```bash
+specset checklists list --project <projectId>                     # the project's checklists, each with its latest run
+specset checklists list --templates                               # the organization's templates
+specset checklists copy --project <projectId> --from <templateId> # copy a template or another project's checklist in
+specset checklists run <checklistId> --checks AR-02,ST-01 --coverage Medium \
+  --instructionsFile run.md                                       # prints the run, its thread, and the run's page
+specset issues list --project <projectId> --thread <runThreadId>  # the run's issues
+```
+
+- Copy an organization template into the project before running it; a template doesn't run on its own.
+- A checklist's saved instructions carry its own rules, such as what to leave out and how to file a repeated condition. `--instructions` / `--instructionsFile` add this run's context after them: the project, its design stage, the documents it holds and lacks, and any sheets to leave out. `--replaceInstructions` runs with the given text alone, in place of the saved instructions; use it only when that text restates the rules too.
+- `--checks` takes check codes or ids; leave it out to run every check. Pick the checks the project's documents can answer, such as leaving out checks that compare against disciplines or specifications the project doesn't hold.
+- `--coverage` sets how much of the project each check reads: Medium (the default) reads the likeliest places. High reads more, and Max reads every place a check reaches; both are for superadmins, and anyone else gets Medium only. A later run at a higher level goes on from a lower one, visiting only the places it left. `--budget <usd>` stops a run from starting new visits once it has spent that much on models.
+- Checklist and project arguments take ids or the page links copied from the app.
 
 ## Reading the queue
 

@@ -59,7 +59,7 @@ At least one of `query` or `keywords` is required; they can be combined. Results
 
 - `CurrentProject` — default; `projectId` is required.
 - `MyProjects` — every project the user is a member of in the org.
-- `AllProjects` — every project in the org. Requires the org **Manager** or **Admin** role — plain Members get an authorization error, so fall back to `MyProjects` when that happens.
+- `AllProjects` — every project in the org. Requires the org role `Manager` or `Admin` (Admin or Owner in the app) — plain Members get an authorization error, so fall back to `MyProjects` when that happens.
 
 ### Record Types (`SourceReferenceType`)
 

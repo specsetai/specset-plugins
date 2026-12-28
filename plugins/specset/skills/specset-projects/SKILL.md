@@ -34,11 +34,11 @@ specset projects create 'Riverside Medical Center' --json
 
 Select the active organization first with `specset org use <slug>`. Pass `--host <url>` to both commands when targeting a specific deployment. JSON output includes `id`, `name`, and `drawingGraphEnabled`. Existing projects qualify when every current sheet supports graph resolution (node version 5 or later); ledger failures do not disable graphs.
 
-2. Get your own user id with `{ me { id } }`, then add yourself (and anyone else the user names) as a member. `role` is an optional `OrgMemberTeamRole` enum — `Member`, `Manager`, or `Admin` — inlined when specified. To add several people or whole teams at once, use `addProjectMembers(projectId: ID!, userIds: [ID!], teamIds: [ID!])` (inline the lists); a team puts everyone on it on the project, and `teams(orgId)` lists them:
+2. Get your own user id with `{ me { id } }`, then add yourself (and anyone else the user names) as a member. Leave out the role to give them the default that comes with their org role. When the user names a project role, find it with `projectRoles(orgId: ID!)` (select `{ id name forOutside }`; staff take one with `forOutside: false`) and inline its id in `projectRoleIds`. For Project admin, which isn't listed until someone has it, pass `role: Admin` instead. To add several people or whole teams at once, use `addProjectMembers(projectId: ID!, userIds: [ID!], teamIds: [ID!])` (inline the lists); a team puts everyone on it on the project, and `teams(orgId)` lists them:
 
 ```bash
 specset api --query 'mutation($projectId: ID!, $userId: ID!) {
-  addProjectMember(projectId: $projectId, userId: $userId, role: Member) { id }
+  addProjectMember(projectId: $projectId, userId: $userId, projectRoleIds: ["<project-role-id>"]) { id }
 }' -F projectId=<project-id> -F userId=<user-id>
 ```
 
@@ -63,7 +63,15 @@ specset projects ingest-status --project <project-id> --wait --timeout 1800 --js
 
 `add-docs` returns upload metadata and the background bulk action immediately. `ingest-status --wait` follows processing and publication; omit `--wait` for a snapshot. It ends `READY` once everything is published, or `WAITING FOR REVIEW` (nonzero exit) when a publish plan waits for a person: the upload was not marked to publish automatically, or the agent left something unsettled, moved files that are already published or reordered existing sets. While the agent is still drafting the plan it keeps waiting, and its JSON carries `publishPlan` (`pending`, `drafting` or `waiting`) and `needsReview`. Every `projects` command takes `--org <slug|id>` for a project outside the active organization, and `--host`. Processing extracts each document's outline and content, indexes it for search, and splits it into candidate spec files and drawing files by page range. The status command checks workflow completion and file publication; use drawing-element or graph tools to inspect content quality.
 
-`add-docs` adds every file it is given, including files whose bytes are already in the project: each becomes its own document, so running it twice with the same files adds them twice. A copy of a document whose processing completed is ready without being processed again. JSON still carries `skippedCount`, always 0, for scripts written against older releases.
+`add-docs` puts files at the top of the project's documents. What each becomes goes by its name there:
+
+- **No document has its name:** a new document.
+- **A document has its name:** the next version of that document. The new version is the current one for search, reviews and links; the earlier ones stay readable, and only the newest version's drawing and specification files can be published. A file identical to the current version adds nothing, so running the command again with the same files is safe.
+- **Two or more documents share its name:** a new document, since it can't tell which one is meant.
+
+Pass `--keepBoth` to add files whose names are taken as separate documents, with a number in the name (`Plan (2).pdf`). Ask the user when a file with a taken name may be something else than a newer version. A new version of a document under another name, or in a folder, is added in the app (the document's menu, Upload new version).
+
+JSON carries `documents` with each file's `outcome` (`NewDocument`, `NewVersion` or `Unchanged`; null while it is still being saved or when it failed, with `error`), `versionNumber` and `documentId`. `skippedCount` counts the unchanged ones.
 
 ### `autoImport`: publish automatically or review first
 
@@ -74,7 +82,7 @@ Either way the files land **unpublished** and the agent drafts the project's pub
 
 A plan that waits is reviewed and published in the app (the project's Documents page), or replaced with one of your own (below).
 
-Ask the user when their intent is ambiguous — this choice changes what gets published. The input also supports folders: `parentFolderId` / `newFolderName` for flat imports, or `folderTree` + `files` to mirror a directory structure — introspect `CreateProjectDocumentsInput` for those shapes.
+Ask the user when their intent is ambiguous — this choice changes what gets published. The input also supports folders: `parentFolderId` / `newFolderName` for flat imports, or `folderTree` + `files` to mirror a directory structure — introspect `CreateProjectDocumentsInput` for those shapes. That mutation always adds separate documents. `uploadProjectDocuments` takes the same folders and can add versions: ask `documentUploadMatches` first what each file would be.
 
 ## Publishing With a Plan
 
@@ -105,6 +113,12 @@ specset projects publish --project <project-id> --dryRun \
 ```
 
 Drop `--dryRun` to apply. Only the files named are published. `--specSet` and `--specArea` do the same for spec files.
+
+Keep project numbering for a project manual, later addenda and DOT specifications. Give independent manuals such as EM 385-1-1 and UFC 3-301-01 a set each with `--separateNumbering`, even on the first upload. In a JSON plan set `separateNumbering: true` on the spec set. Use that set's id for later editions. If a split needs confirmation, leave it for a person to publish in review.
+
+```bash
+specset projects publish --project <project-id> --dryRun --specSet "EM 385-1-1" --separateNumbering <spec-file-id>
+```
 
 For anything more (several areas, several sets, an order of amendments, files left out), write a plan file and pass `--plan plan.json`, first with `--dryRun`:
 
@@ -167,8 +181,8 @@ specset projects hydrate <projectId|link> --json                         # defau
 ```
 
 - `specs/` holds one PDF per spec section (`<number> - <title>.pdf`), `drawings/` one PDF per drawing sheet (`<sheet> - <title>.pdf`, the rendered image for legacy sheets), and `docs/` the project's other documents (reports, permits, manuals). The spec book and drawing set PDFs themselves are not repeated under `docs/` — fetch a whole book with `specset specs download <ref> --asset book` when needed.
-- Re-running is idempotent: files already present at the stored size are skipped, so run it again after new documents are processed to pick up only what changed.
-- `--json` returns `{ projectId, out, files: [{ path, kind, ref, bytes, sha256 }], skipped, failures }`; `ref` is the public link of the source entity. **Cite that link, never the local path**, when reporting findings from a downloaded file.
+- Re-run after new documents are processed. The CLI skips a section or sheet when its link and file size still match the workspace manifest.
+- `--json` returns `{ projectId, out, files: [{ path, kind, ref, bytes, sha256 }], skipped, failures }`; `ref` is the public link of the source entity. Keep the full link, including `rev` when the downloaded sheet or section can be matched to a revision. **Cite that link, never the local path**, when reporting findings from a downloaded file.
 - Large projects can be hundreds of files; start with `--include specs` when only the specifications matter. A non-zero exit means some downloads failed — re-run the same command to retry just those.
 
 ## Archiving and Deleting

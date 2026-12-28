@@ -42,6 +42,7 @@ specset agent export <artifactId> --format pdf --out ./filled-rfi.pdf
 
 # Pin the host and organization when inspecting a run on another deployment
 specset agent show <threadId-or-link> --host <host> --org <slug-or-id> --json
+specset agent export <artifactId-or-link> --host <host> --org <slug-or-id> --format docx --out ./draft.docx
 
 ```
 
@@ -54,8 +55,10 @@ are inferred from the extension. It also works with `agent start` and with
 the thread's organization. Use `--detach` to return the thread id immediately
 while the attachment processing and response continue.
 
-`agent export` supports document artifacts in Word/PDF. Prepared templates retain
-their original formatting; other documents are rebuilt from their saved markdown.
+Use `agent export` to download a document as Word or PDF. Pass `--org` when the
+artifact belongs to a different organization or none is selected. Native Word
+artifacts export the latest saved revision, including tracked changes in DOCX.
+Prepared templates retain their formatting. Plain documents use saved Markdown.
 For documents edited in Pages, export in the app to preserve Pages layout,
 headers, and notes. Other artifact types have their own export formats in the app.
 A delegated draft has its own thread, so run `agent show` on the returned child
@@ -126,7 +129,7 @@ specset agent show <threadId>          # progress, transcript, findings so far
 ```
 
 - `--type` accepts any top-level agent type (`DesignQualityReview`, `ProjectReview`, `StructuredReview`, `SubmittalLog`, …). The kickoff message is the review's scope: name the building areas, disciplines, sections or sheets, what to exclude, and any special coordination checks — the same text a user would type when launching the review in the app.
-- Deep Design Review (`DesignReview`) and Drawing Coordination Review (`DrawingReview`) are retired: the server refuses a new session of either, and checklists replace them. Their old sessions still take follow-ups with `agent chat --thread`.
+- Deep Design Review (`DesignReview`) and Drawing Coordination Review (`DrawingReview`) are retired: the server refuses a new session of either, and checklists replace them (`specset checklists run`, in the `specset-issues` skill). Their old sessions still take follow-ups with `agent chat --thread`.
 - `--autoApprovePlan` skips plan sign-off. To inspect a plan before execution, pass `--noAutoApprovePlan`: this also disables the CLI's default blanket tool approval, so the session parks at `finalizePlan`. Approve it with `agent approve <threadId> --tool finalizePlan`. Omitting the flag preserves the existing plan setting, but blanket approval defaults on for a new thread; a message to an existing one (`agent chat --thread`) keeps that thread's approval setting unless `--autoApprove` or `--noAutoApprove` is passed. `--isolateIssues` hides the project's pre-existing issues; `--noIsolateIssues` explicitly restores ordinary issue reads. `--reviewEffort Quick|Standard|Deep` sets a Project Review's effort: Quick investigates the strongest few leads on the root; Standard covers the brief within an approved worker budget; Deep covers the whole surveyed inventory. The plan states the expected worker count and estimated worker cost for approval. Omitting it keeps the thread's setting (Quick for a new thread). For a quick test of a Standard or Deep review, `--reviewMaxWorkers 3` caps the workers it starts (the server refuses more; the root records the rest as not examined). Native tools let a local run's harness use its own tools in the run's workspace and run sandboxed code over document and drawing reads, cropping and enlarging a detail. A thread that starts running locally has them on unless it already chose; `--noNativeTools` (both commands) or the conversation's Settings toggle turns them off.
 - `--title` names the session in Agent Sessions. Without `--local`, `agent start` is `agent chat --detach` for a new thread; use `chat --type … --timeout …` instead when you want to wait for a short run to finish.
 - `agent show <threadId> --wait` waits for a new thread's first turn (`agent start`, `agent serve --message` without `--thread`), or for a run already in progress, to finish or stop for input, then prints it, using the same completion check as `agent chat`. A turn queued on a thread whose last turn finished still reads as done until it starts, so send follow-ups with `agent chat --thread`, which waits for its own turn. `--timeout` sets the wait in seconds (default 600). It exits non-zero when the wait times out or the run ended in an error.
@@ -138,6 +141,8 @@ specset agent show <threadId>          # progress, transcript, findings so far
 - The agent answers from the project you scope it to; double-check the `--project` id when results look unrelated.
 
 ## Run agent threads locally with your own Claude Code / Codex
+
+The local runner preview requires a superadmin account. If registration is refused, run `specset auth status --host <host>` and verify that each `--project` belongs to the selected `--org`.
 
 `specset agent serve` connects this machine to Specset. A conversation switched to **Execute locally** (conversation Settings) runs its model calls through the user's own coding harness (Claude Code or Codex) instead of a cloud model, while Specset keeps the agent loop, its tools, approvals and the transcript. Nothing else changes for the user: the thread stays the record.
 

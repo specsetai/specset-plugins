@@ -10,7 +10,7 @@ Every operation here takes your org id — get it with `{ me { orgMembers { org 
 
 ## Members
 
-Roles (`OrgMemberTeamRole`): `Member`, `Manager`, `Admin`. Statuses (`OrgMemberStatus`): `PendingApproval`, `Active`, `Deactivated`. You need to be an org Admin for most mutations in this skill.
+Roles (`OrgMemberTeamRole`): `Member`, `Manager`, `Admin`. The app shows two of them under other names: `Admin` is **Owner** there, and `Manager` is **Admin**. A person who asks to make someone an Admin usually means the app's Admin, so set `Manager`; set `Admin` only for an Owner, and ask when it isn't clear. This skill uses the API's values. Statuses (`OrgMemberStatus`): `PendingApproval`, `Active`, `Deactivated`. You need to be an org Admin for most mutations in this skill.
 
 List active members — `--role` narrows to some built-in roles, `--privileged` to the privileged accounts, and `--json` adds each membership `id` the mutations below take:
 
@@ -19,7 +19,7 @@ specset org members list --role Admin,Manager --json
 specset org members list --privileged
 ```
 
-An organization can define its own roles and change what Manager and Member allow (Members → Roles in the app). A member who holds one of the organization's own roles is listed under that role's name, and counts as `Member` for `--role`. `--privileged` lists everyone whose role is a privileged account, whatever it is called: Admins, Managers, and holders of any role that manages members, opens every project, or connects and configures integrations.
+An organization can define its own roles and change what Manager and Member allow (**Org Settings → Org roles** in the app). A member who holds one of the organization's own roles is listed under that role's name, and counts as `Member` for `--role`. `--privileged` lists everyone whose role is a privileged account, whatever it is called: Admins, Managers, and holders of any role that manages members, opens every project, or connects and configures integrations.
 
 Search members through the API (`orgMembers(orgId:, statuses: [...])` lists members in other statuses):
 
@@ -63,7 +63,7 @@ Changing a team needs org Manager or Admin and management permission in every pr
 Nobody joins an org on someone else's say-so. Both paths below leave the person with a pending invitation they must accept — in the app (existing Specset users see an invite badge), by registering through the invite link, or by signing in with the org's SSO. Until then an added user is an `Invited` member: visible in pickers and assignable, but with no access.
 
 - `createOrgMember(orgId: ID!, email: String!, firstName: String!, lastName: String!, role: ..., projectIds: [ID!], teamIds: [ID!], sendInvite: Boolean)` — adds the person as an `Invited` seat right away so they can be assigned work before they've joined. `sendInvite: true` emails the invite link; existing Specset users get the in-app invitation either way. Returns the `OrgMember` (`status: Invited`).
-- Directory contacts are people the org tracks and assigns (a subcontractor's PM, a received-from on a submittal) who don't sign in: `createOrgMember(..., memberType: DirectoryOnly)` adds one with no invite and no access. Every member and contact can carry `companyId` (a directory company; staff default to the org's own), `jobTitle`, `phone`, `mobilePhone`, and `notes`, on create and on `updateOrgMember`. `updateOrgMember(id, role: ..., memberType: Regular, sendInvite: true)` turns a contact into an invited member. `orgMembers(orgId, companyIds: [...])` lists a company's people.
+- Directory contacts are people the org tracks and assigns (a subcontractor's PM, a received-from on a submittal) who don't sign in: `createOrgMember(..., memberType: DirectoryOnly)` adds one with no invite and no access. Every member and contact can carry `companyId` (a directory company; staff default to the org's own), `jobTitle`, `phone`, `mobilePhone`, and `notes`, on create and on `updateOrgMember`. For a contact, omit `companyId` to leave the company alone. To change it through `updateOrgMember` or `updateDirectoryProfile`, choose an active outside company in this organization. The change adds or reactivates the firm on every project where the person is listed or has an older membership, keeping the firm’s existing project role or assigning the default for its kind. It leaves memberships, previous firms and records alone. Directory sync fills only a missing company, leaves inactive project firms inactive and can identify a coworker without adding the organization itself to any project. `updateOrgMember(id, role: ..., memberType: Regular, sendInvite: true)` turns a contact into an invited member. `orgMembers(orgId, companyIds: [...])` lists a company's people.
 - `createOrgInvite(orgId: ID!, email: String!, role: ..., projectIds: [ID!])` — invite-only (no seat until they accept; no `teamIds`, so add teams once they have a seat); also used to (re-)invite an existing `Invited` seat. `projectIds` (optional, inline the list) pre-scopes a Member to specific projects. Set `role` deliberately — don't default people to more access than they need. Share the returned `inviteUrl` if the email might not land.
 - `orgInvites(orgId: ID!)` / `paginatedOrgInvites(orgId: ID!, first: Int, after: String)` — pending invites; select `{ id user { email } role inviteUrl }`. `inviteUrl` is null unless you may re-send that invitation (a Manager or Admin, up to your own role): whoever holds the link can register as the invitee.
 - `updateOrgInvite(id: ID!, role: ..., projectIds: [ID!])` — `role` is required.
@@ -112,10 +112,11 @@ specset api --query 'mutation($id: ID!) {
 
 ### Logos
 
-Two slots, both attached by file id on `updateOrg`:
+Three slots, each attached by file id on `updateOrg`:
 
 - `logoId` — square mark; shown where space is tight (collapsed navigation).
-- `wideLogoId` — horizontal mark + wordmark; shown in the expanded header.
+- `wideLogoId` — horizontal mark + wordmark, made for white backgrounds; shown in the expanded header and on exports and documents.
+- `darkWideLogoId` — optional: the full logo drawn for a dark background (usually a white version), shown where the sidebar is dark (dark mode, or painted a Primary dark enough for white text). Without it the sidebar shows the `wideLogoId` logo on a small white plate there. Exports and documents always use `wideLogoId`.
 
 Upload the image first following Uploading Files in the `specset` skill to get a file id, then attach:
 
@@ -125,7 +126,7 @@ specset api --query 'mutation($id: ID!, $fileId: ID!) {
 }' -F id=<org-id> -F fileId=<file-id>
 ```
 
-Use `logoId: $fileId` for the square mark. Passing `null` (inline) clears a slot.
+Use `logoId: $fileId` for the square mark, or `darkWideLogoId: $fileId` for the full logo on dark. Passing `null` (inline) clears a slot.
 
 ## Safety
 
